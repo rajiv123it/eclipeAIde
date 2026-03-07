@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Eclipse·AI — Intelligent Development Environment</title>
+  <link rel="stylesheet" href="css/style.css"/>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+
+  <!-- API Key Modal -->
+  <div id="apiKeyModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-logo">
+        <span class="logo-eclipse">Eclipse</span><span class="logo-dot">·</span><span class="logo-ai">AI</span>
+      </div>
+      <h2>Connect to Claude</h2>
+      <p>Enter your Anthropic API key to enable AI-powered specification generation, code synthesis, project analysis, and tech stack conversion.</p>
+      <input type="password" id="apiKeyInput" placeholder="sk-ant-api03-..." autocomplete="off"/>
+      <button onclick="connectAPI()">Connect &amp; Launch IDE</button>
+      <div class="modal-note">🔒 Your key is stored only in memory and never sent anywhere except Anthropic's API.</div>
+    </div>
+  </div>
+
+  <!-- Main IDE Shell -->
+  <div id="ideShell" class="ide-shell hidden">
+
+    <!-- Menu Bar -->
+    <div class="menubar">
+      <div class="menu-left">
+        <div class="ide-brand"><span class="brand-eclipse">Eclipse</span><span class="brand-dot">·</span><span class="brand-ai">AI</span></div>
+        <nav class="menu-nav">
+          <div class="menu-item" onclick="toggleMenu('fileMenu')">File
+            <div class="dropdown" id="fileMenu">
+              <div onclick="newProject()">New Project</div>
+              <div onclick="clearAll()">Clear Workspace</div>
+              <div onclick="exportWorkspace()">Export Workspace</div>
+            </div>
+          </div>
+          <div class="menu-item">Edit</div>
+          <div class="menu-item">View</div>
+          <div class="menu-item" onclick="toggleMenu('runMenu')">Run
+            <div class="dropdown" id="runMenu">
+              <div onclick="runGenerate('spec')">Generate Specification</div>
+              <div onclick="runGenerate('code')">Generate Code</div>
+              <div onclick="runGenerate('tests')">Generate Tests</div>
+              <div onclick="runGenerate('review')">Code Review</div>
+            </div>
+          </div>
+          <div class="menu-item" onclick="toggleMenu('aiMenu')">AI Assistant
+            <div class="dropdown" id="aiMenu">
+              <div onclick="runGenerate('spec')">📋 Spec from Prompt</div>
+              <div onclick="runGenerate('code')">⚙️ Code from Spec</div>
+              <div onclick="runGenerate('tests')">🧪 E2E Test Suite</div>
+              <div onclick="runGenerate('review')">🔍 Code Review</div>
+              <div style="border-top:1px solid #2a2f45;margin:4px 0"></div>
+              <div onclick="switchTab('analyze')">🔬 Analyze Existing Project</div>
+              <div onclick="switchTab('convert')">🔄 Convert Tech Stack</div>
+            </div>
+          </div>
+          <div class="menu-item" onclick="changeApiKey()">Settings</div>
+        </nav>
+      </div>
+      <div class="menu-right">
+        <div class="status-pill"><span class="pulse-dot"></span> Claude Connected</div>
+        <button class="action-btn primary-btn" onclick="handleRunClick()">▶ Run AI</button>
+      </div>
+    </div>
+
+    <!-- IDE Body -->
+    <div class="ide-body">
+
+      <!-- Left Sidebar -->
+      <div class="sidebar left-sidebar">
+        <div class="sidebar-header">PROJECT EXPLORER</div>
+        <div class="file-tree">
+          <div class="tree-item project-root">
+            <span class="tree-icon">▾</span><span class="tree-icon-file">📁</span>
+            <span id="projectName">MyProject</span>
+          </div>
+          <div class="tree-children">
+            <div class="tree-item" onclick="switchTab('spec')"><span class="tree-icon-file">📋</span> specification.md</div>
+            <div class="tree-item" onclick="switchTab('code')"><span class="tree-icon-file">⚙️</span> main.js</div>
+            <div class="tree-item" onclick="switchTab('tests')"><span class="tree-icon-file">🧪</span> tests.spec.js</div>
+            <div class="tree-item" onclick="switchTab('review')"><span class="tree-icon-file">🔍</span> code-review.md</div>
+            <div class="tree-item" onclick="switchTab('analyze')"><span class="tree-icon-file">🔬</span> analysis.md</div>
+            <div class="tree-item" onclick="switchTab('convert')"><span class="tree-icon-file">🔄</span> converted-project</div>
+          </div>
+        </div>
+        <div class="sidebar-section-header">OUTLINE</div>
+        <div class="outline-panel" id="outlinePanel"><div class="outline-empty">Generate content to see outline</div></div>
+      </div>
+
+      <!-- Editor Area -->
+      <div class="editor-area">
+        <div class="tab-bar">
+          <div class="tab active" id="tab-prompt" onclick="switchTab('prompt')"><span>💬 Prompt</span></div>
+          <div class="tab" id="tab-spec" onclick="switchTab('spec')"><span>📋 Spec</span><span class="tab-badge hidden" id="badge-spec">✓</span></div>
+          <div class="tab" id="tab-code" onclick="switchTab('code')"><span>⚙️ Code</span><span class="tab-badge hidden" id="badge-code">✓</span></div>
+          <div class="tab" id="tab-tests" onclick="switchTab('tests')"><span>🧪 Tests</span><span class="tab-badge hidden" id="badge-tests">✓</span></div>
+          <div class="tab" id="tab-review" onclick="switchTab('review')"><span>🔍 Review</span><span class="tab-badge hidden" id="badge-review">✓</span></div>
+          <div class="tab tab-special" id="tab-analyze" onclick="switchTab('analyze')"><span>🔬 Analyzer</span><span class="tab-badge hidden" id="badge-analyze">✓</span></div>
+          <div class="tab tab-special" id="tab-convert" onclick="switchTab('convert')"><span>🔄 Converter</span><span class="tab-badge hidden" id="badge-convert">✓</span></div>
+        </div>
+
+        <!-- PROMPT PANEL -->
+        <div class="panel active" id="panel-prompt">
+          <div class="prompt-workspace">
+            <div class="prompt-header-block">
+              <h1 class="prompt-title">What do you want to build?</h1>
+              <p class="prompt-subtitle">Describe your feature, app, or system. Claude will generate a detailed specification, full implementation code, and end-to-end test suite.</p>
+            </div>
+            <div class="prompt-config">
+              <div class="config-row">
+                <div class="config-field">
+                  <label>Project Name</label>
+                  <input type="text" id="projectNameInput" placeholder="MyProject" value="MyProject" oninput="updateProjectName(this.value)"/>
+                </div>
+                <div class="config-field">
+                  <label>Language / Framework</label>
+                  <select id="langSelect">
+                    <option>JavaScript / Node.js</option><option>TypeScript / Node.js</option>
+                    <option>Python / FastAPI</option><option>Python / Django</option>
+                    <option>Java / Spring Boot</option><option>Go</option><option>Rust</option>
+                    <option>C# / .NET</option><option>Ruby on Rails</option><option>PHP / Laravel</option>
+                  </select>
+                </div>
+                <div class="config-field">
+                  <label>Architecture</label>
+                  <select id="archSelect">
+                    <option>REST API</option><option>GraphQL</option><option>Microservices</option>
+                    <option>Monolith MVC</option><option>Event-Driven</option><option>Serverless</option>
+                    <option>CLI Tool</option><option>Library / SDK</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="prompt-main">
+              <textarea id="promptInput" placeholder="Describe what you want to build in detail...
+
+Examples:
+• Build a user authentication system with JWT tokens, refresh token rotation, password reset via email, rate limiting, and session management.
+• Create an e-commerce product catalog API with search, filtering, pagination, image upload, and Redis caching.
+• Develop a real-time chat application with WebSockets, message history, user presence, and file sharing."></textarea>
+              <div class="prompt-toolbar">
+                <span class="char-count" id="charCount">0 characters</span>
+                <div class="prompt-actions">
+                  <button class="btn-secondary" onclick="loadExample()">Load Example</button>
+                  <button class="btn-primary" onclick="runGenerate('spec')">📋 Generate Specification →</button>
+                </div>
+              </div>
+            </div>
+            <div class="pipeline-flow">
+              <div class="pipeline-step" id="step-spec" onclick="runGenerate('spec')">
+                <div class="step-number">1</div>
+                <div class="step-info"><div class="step-title">Specification</div><div class="step-desc">Detailed technical spec</div></div>
+                <div class="step-status" id="stepStatus-spec">⏳</div>
+              </div>
+              <div class="pipeline-arrow">→</div>
+              <div class="pipeline-step" id="step-code" onclick="runGenerate('code')">
+                <div class="step-number">2</div>
+                <div class="step-info"><div class="step-title">Code Generation</div><div class="step-desc">Full implementation</div></div>
+                <div class="step-status" id="stepStatus-code">⏳</div>
+              </div>
+              <div class="pipeline-arrow">→</div>
+              <div class="pipeline-step" id="step-tests" onclick="runGenerate('tests')">
+                <div class="step-number">3</div>
+                <div class="step-info"><div class="step-title">E2E Test Suite</div><div class="step-desc">Comprehensive tests</div></div>
+                <div class="step-status" id="stepStatus-tests">⏳</div>
+              </div>
+              <div class="pipeline-arrow">→</div>
+              <div class="pipeline-step" id="step-review" onclick="runGenerate('review')">
+                <div class="step-number">4</div>
+                <div class="step-info"><div class="step-title">Code Review</div><div class="step-desc">Quality & security audit</div></div>
+                <div class="step-status" id="stepStatus-review">⏳</div>
+              </div>
+            </div>
+            <div class="run-all-bar">
+              <button class="btn-run-all" onclick="runAll()">
+                <span>⚡ Run Full Pipeline</span>
+                <span class="run-subtitle">Generate Spec → Code → Tests → Review</span>
+              </button>
+            </div>
+            <div class="feature-banners">
+              <div class="feature-banner" onclick="switchTab('analyze')">
+                <div class="fb-icon">🔬</div>
+                <div class="fb-text">
+                  <div class="fb-title">Have an existing project?</div>
+                  <div class="fb-desc">Upload your source files — Claude will reverse-engineer a full technical specification from your codebase.</div>
+                </div>
+                <div class="fb-arrow">→</div>
+              </div>
+              <div class="feature-banner" onclick="switchTab('convert')">
+                <div class="fb-icon">🔄</div>
+                <div class="fb-text">
+                  <div class="fb-title">Need to change tech stack?</div>
+                  <div class="fb-desc">Paste your code and convert it to any language or framework with full feature parity and idiomatic style.</div>
+                </div>
+                <div class="fb-arrow">→</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SPEC PANEL -->
+        <div class="panel" id="panel-spec">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left"><span class="panel-file-name">📋 specification.md</span><span class="panel-lang-badge">Markdown</span></div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyContent('spec')">⎘ Copy</button>
+              <button class="tb-btn" onclick="downloadContent('spec','specification.md')">↓ Download</button>
+              <button class="tb-btn primary" onclick="runGenerate('code')">Generate Code →</button>
+            </div>
+          </div>
+          <div class="editor-container">
+            <div class="line-numbers" id="lineNums-spec"></div>
+            <div class="code-editor markdown-view" id="editor-spec" contenteditable="true" spellcheck="false">
+              <div class="empty-editor-hint"><div class="hint-icon">📋</div><div class="hint-title">No Specification Yet</div><div class="hint-text">Go to the Prompt tab and generate a spec, or use the 🔬 Analyzer to reverse-engineer one from existing code.</div><button onclick="switchTab('prompt')" class="hint-btn">← Go to Prompt</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- CODE PANEL -->
+        <div class="panel" id="panel-code">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left"><span class="panel-file-name" id="codeFileName">⚙️ main.js</span><span class="panel-lang-badge" id="codeLangBadge">JavaScript</span></div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyContent('code')">⎘ Copy</button>
+              <button class="tb-btn" onclick="downloadContent('code','main.js')">↓ Download</button>
+              <button class="tb-btn primary" onclick="runGenerate('tests')">Generate Tests →</button>
+            </div>
+          </div>
+          <div class="editor-container">
+            <div class="line-numbers" id="lineNums-code"></div>
+            <div class="code-editor" id="editor-code" contenteditable="true" spellcheck="false">
+              <div class="empty-editor-hint"><div class="hint-icon">⚙️</div><div class="hint-title">No Code Generated Yet</div><div class="hint-text">Generate a specification first, then generate code from it.</div><button onclick="runGenerate('code')" class="hint-btn">Generate Code</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TESTS PANEL -->
+        <div class="panel" id="panel-tests">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left"><span class="panel-file-name">🧪 tests.spec.js</span><span class="panel-lang-badge">Test Suite</span></div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyContent('tests')">⎘ Copy</button>
+              <button class="tb-btn" onclick="downloadContent('tests','tests.spec.js')">↓ Download</button>
+              <button class="tb-btn primary" onclick="runGenerate('review')">Code Review →</button>
+            </div>
+          </div>
+          <div class="editor-container">
+            <div class="line-numbers" id="lineNums-tests"></div>
+            <div class="code-editor" id="editor-tests" contenteditable="true" spellcheck="false">
+              <div class="empty-editor-hint"><div class="hint-icon">🧪</div><div class="hint-title">No Tests Yet</div><div class="hint-text">Generate code first, then create a comprehensive E2E test suite.</div><button onclick="runGenerate('tests')" class="hint-btn">Generate Tests</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- REVIEW PANEL -->
+        <div class="panel" id="panel-review">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left"><span class="panel-file-name">🔍 code-review.md</span><span class="panel-lang-badge">Review</span></div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyContent('review')">⎘ Copy</button>
+              <button class="tb-btn" onclick="downloadContent('review','code-review.md')">↓ Download</button>
+            </div>
+          </div>
+          <div class="editor-container">
+            <div class="line-numbers" id="lineNums-review"></div>
+            <div class="code-editor markdown-view" id="editor-review" contenteditable="true" spellcheck="false">
+              <div class="empty-editor-hint"><div class="hint-icon">🔍</div><div class="hint-title">No Review Yet</div><div class="hint-text">Generate code then run an AI code review for quality, security and performance insights.</div><button onclick="runGenerate('review')" class="hint-btn">Run Code Review</button></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <!-- ANALYZER PANEL -->
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <div class="panel" id="panel-analyze">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left">
+              <span class="panel-file-name">🔬 Project Analyzer</span>
+              <span class="panel-lang-badge panel-lang-badge--new">NEW</span>
+            </div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyContent('analyze')">⎘ Copy Spec</button>
+              <button class="tb-btn" onclick="downloadContent('analyze','reverse-engineered-spec.md')">↓ Download</button>
+              <button class="tb-btn primary" onclick="useAnalyzedSpec()">Use as Spec →</button>
+            </div>
+          </div>
+          <div class="split-workspace">
+            <!-- Input col -->
+            <div class="split-col split-input">
+              <div class="split-col-header">
+                <div class="split-col-title">📂 Project Input</div>
+                <div class="split-col-desc">Upload source files or paste code to analyze</div>
+              </div>
+
+              <div class="upload-zone" id="uploadZone"
+                onclick="document.getElementById('fileUploadInput').click()"
+                ondragover="onDragOver(event)" ondrop="onDrop(event,'analyze')">
+                <div class="upload-icon">📂</div>
+                <div class="upload-title">Drop files here or click to browse</div>
+                <div class="upload-subtitle">Supports .js .ts .py .java .go .rs .cs .rb .php .html .css .json .yaml .md and more</div>
+                <input type="file" id="fileUploadInput" multiple style="display:none" onchange="handleFileUpload(event,'analyze')"/>
+              </div>
+
+              <div class="or-divider">— or paste code directly —</div>
+              <textarea id="pasteCodeInput" class="split-textarea" placeholder="Paste source code here. Multiple files:&#10;// === FILE: src/app.js ===&#10;[content]&#10;// === FILE: src/models/user.js ===&#10;[content]"></textarea>
+
+              <div id="uploadedFilesList" class="file-chip-list hidden"></div>
+
+              <div class="config-block">
+                <div class="config-row">
+                  <div class="config-field">
+                    <label>Analysis Depth</label>
+                    <select id="analysisDepth">
+                      <option value="full">Full Analysis — Architecture + APIs + Data Models + Security</option>
+                      <option value="spec">Specification Only — What it does</option>
+                      <option value="arch">Architecture Focus — Patterns &amp; structure</option>
+                      <option value="api">API Contracts — Endpoints &amp; interfaces</option>
+                      <option value="data">Data Model Focus — Schemas &amp; relationships</option>
+                    </select>
+                  </div>
+                  <div class="config-field">
+                    <label>Output Format</label>
+                    <select id="analysisFormat">
+                      <option value="markdown">Markdown Document</option>
+                      <option value="openapi">OpenAPI 3.0 YAML</option>
+                      <option value="wiki">Wiki / Confluence Style</option>
+                      <option value="readme">README Style</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="config-field" style="margin-top:10px">
+                  <label>Additional Context (optional)</label>
+                  <input type="text" id="analysisContext" placeholder="e.g. This is a payment service, focus on transaction flows..."/>
+                </div>
+              </div>
+
+              <button class="btn-action-big btn-analyze-color" onclick="analyzeProject()">
+                🔬 Analyze &amp; Generate Specification
+              </button>
+            </div>
+
+            <!-- Result col -->
+            <div class="split-col split-result">
+              <div class="split-col-header">
+                <div class="split-col-title">📋 Generated Specification</div>
+                <div class="split-col-badge" id="analyzeStatus">Waiting for input...</div>
+              </div>
+              <div class="editor-container" style="flex:1">
+                <div class="line-numbers" id="lineNums-analyze"></div>
+                <div class="code-editor markdown-view" id="editor-analyze" contenteditable="true" spellcheck="false">
+                  <div class="empty-editor-hint">
+                    <div class="hint-icon">🔬</div>
+                    <div class="hint-title">Analysis Results Appear Here</div>
+                    <div class="hint-text">Upload or paste your project files, then click Analyze to generate a reverse-engineered specification.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <!-- CONVERTER PANEL -->
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <div class="panel" id="panel-convert">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left">
+              <span class="panel-file-name">🔄 Tech Stack Converter</span>
+              <span class="panel-lang-badge panel-lang-badge--new">NEW</span>
+            </div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyContent('convert')">⎘ Copy Code</button>
+              <button class="tb-btn" onclick="downloadConvertedProject()">↓ Download All</button>
+            </div>
+          </div>
+          <div class="split-workspace">
+            <!-- Input col -->
+            <div class="split-col split-input">
+              <div class="split-col-header">
+                <div class="split-col-title">⚙️ Source Project</div>
+                <div class="split-col-desc">Paste or upload code to convert</div>
+              </div>
+
+              <!-- Stack selector bar -->
+              <div class="stack-selector-bar">
+                <div class="stack-half">
+                  <label>FROM</label>
+                  <select id="convertFromLang">
+                    <option value="auto">🔍 Auto-detect</option>
+                    <option>JavaScript / Node.js</option><option>TypeScript / Node.js</option>
+                    <option>Python / FastAPI</option><option>Python / Django</option>
+                    <option>Java / Spring Boot</option><option>Go</option><option>Rust</option>
+                    <option>C# / .NET</option><option>Ruby on Rails</option><option>PHP / Laravel</option>
+                    <option>React</option><option>Vue.js</option><option>Angular</option><option>Svelte</option>
+                  </select>
+                </div>
+                <div class="stack-convert-arrow">⟶</div>
+                <div class="stack-half">
+                  <label>TO</label>
+                  <select id="convertToLang">
+                    <option>TypeScript / Node.js</option><option>JavaScript / Node.js</option>
+                    <option>Python / FastAPI</option><option>Python / Django</option>
+                    <option>Java / Spring Boot</option><option>Go</option><option>Rust</option>
+                    <option>C# / .NET</option><option>Ruby on Rails</option><option>PHP / Laravel</option>
+                    <option>React</option><option>Vue.js</option><option>Angular</option>
+                    <option>Svelte</option><option>Next.js</option><option>Nuxt.js</option>
+                    <option>Kotlin / Spring Boot</option><option>Swift / Vapor</option>
+                    <option>Elixir / Phoenix</option><option>Scala / Play</option>
+                    <option>Dart / Flutter</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Conversion options -->
+              <div class="config-block" style="margin-top:0">
+                <div class="config-row">
+                  <div class="config-field">
+                    <label>Conversion Mode</label>
+                    <select id="conversionMode">
+                      <option value="full">Full Port — 1:1 feature parity</option>
+                      <option value="idiomatic">Idiomatic — Use target-stack conventions</option>
+                      <option value="modernize">Modernize — Port + upgrade to latest patterns</option>
+                      <option value="optimize">Optimized — Port + performance improvements</option>
+                    </select>
+                  </div>
+                  <div class="config-field">
+                    <label>Include</label>
+                    <select id="conversionInclude">
+                      <option value="all">Code + Dependencies + Tests + Migration Guide</option>
+                      <option value="code+deps">Code + Dependencies only</option>
+                      <option value="code">Code only</option>
+                      <option value="guide">Migration Guide only</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="config-field" style="margin-top:10px">
+                  <label>Special Instructions (optional)</label>
+                  <input type="text" id="conversionNotes" placeholder="e.g. Use PostgreSQL instead of MongoDB, keep API contracts, add strict typing..."/>
+                </div>
+              </div>
+
+              <!-- Source input tabs -->
+              <div class="conv-input-tabs">
+                <button class="conv-tab active" id="convTabPaste" onclick="switchConvInput('paste')">📝 Paste Code</button>
+                <button class="conv-tab" id="convTabUpload" onclick="switchConvInput('upload')">📂 Upload Files</button>
+                <button class="conv-tab" id="convTabAnalyzed" onclick="switchConvInput('analyzed')">🔬 From Analyzer</button>
+              </div>
+
+              <div id="convInputPaste">
+                <textarea id="convertSourceCode" class="split-textarea large" placeholder="Paste source code here...&#10;&#10;Multiple files:&#10;// === FILE: src/app.js ===&#10;[content]&#10;&#10;// === FILE: src/routes/auth.js ===&#10;[content]"></textarea>
+              </div>
+
+              <div id="convInputUpload" class="hidden">
+                <div class="upload-zone small" id="convUploadZone"
+                  onclick="document.getElementById('convFileInput').click()"
+                  ondragover="onDragOver(event)" ondrop="onDrop(event,'convert')">
+                  <div class="upload-icon" style="font-size:28px">📂</div>
+                  <div class="upload-title" style="font-size:13px">Drop files or click to browse</div>
+                  <input type="file" id="convFileInput" multiple style="display:none" onchange="handleFileUpload(event,'convert')"/>
+                </div>
+                <div id="convUploadedFilesList" class="file-chip-list hidden"></div>
+              </div>
+
+              <div id="convInputAnalyzed" class="hidden">
+                <div class="analyzed-source-box" id="analyzedSourcePreview">
+                  <div class="empty-editor-hint" style="min-height:100px;padding:20px">
+                    <div class="hint-text">No analyzed project yet. Go to the 🔬 Analyzer tab first, then return here.</div>
+                    <button onclick="switchTab('analyze')" class="hint-btn" style="margin-top:8px">→ Go to Analyzer</button>
+                  </div>
+                </div>
+              </div>
+
+              <button class="btn-action-big btn-convert-color" onclick="convertProject()">
+                🔄 Convert to Target Stack
+              </button>
+            </div>
+
+            <!-- Result col -->
+            <div class="split-col split-result">
+              <div class="split-col-header">
+                <div class="split-col-title">🎯 Converted Project</div>
+                <div class="split-col-badge" id="convertStatus">Waiting for input...</div>
+              </div>
+              <div class="editor-container" style="flex:1">
+                <div class="line-numbers" id="lineNums-convert"></div>
+                <div class="code-editor" id="editor-convert" contenteditable="true" spellcheck="false">
+                  <div class="empty-editor-hint">
+                    <div class="hint-icon">🔄</div>
+                    <div class="hint-title">Converted Code Appears Here</div>
+                    <div class="hint-text">Paste or upload source code, select stacks, and click Convert. Claude will port every feature and piece of business logic to the target stack.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /editor-area -->
+
+      <!-- Right Sidebar -->
+      <div class="sidebar right-sidebar">
+        <div class="sidebar-header">AI CONSOLE</div>
+        <div class="console-controls">
+          <div class="model-selector">
+            <label>Model</label>
+            <select id="modelSelect"><option value="claude-sonnet-4-20250514">Claude Sonnet 4</option></select>
+          </div>
+          <div class="temp-slider">
+            <label>Creativity: <span id="tempVal">0.7</span></label>
+            <input type="range" min="0" max="1" step="0.1" value="0.7" oninput="document.getElementById('tempVal').textContent=this.value"/>
+          </div>
+        </div>
+        <div class="console-log" id="consoleLog">
+          <div class="log-entry info"><span class="log-icon">ℹ</span><span>Eclipse·AI v2.0 ready.</span></div>
+        </div>
+        <div class="sidebar-section-header">QUICK ACTIONS</div>
+        <div class="quick-actions">
+          <button class="qa-btn" onclick="runGenerate('spec')">📋 Spec from Prompt</button>
+          <button class="qa-btn" onclick="runGenerate('code')">⚙️ Code from Spec</button>
+          <button class="qa-btn" onclick="runGenerate('tests')">🧪 Generate Tests</button>
+          <button class="qa-btn" onclick="runGenerate('review')">🔍 Code Review</button>
+          <button class="qa-btn" onclick="runAll()">⚡ Run All</button>
+          <button class="qa-btn qa-btn--special" onclick="switchTab('analyze')">🔬 Analyze Project</button>
+          <button class="qa-btn qa-btn--special" onclick="switchTab('convert')">🔄 Convert Stack</button>
+        </div>
+        <div class="sidebar-section-header">STATS</div>
+        <div class="stats-panel">
+          <div class="stat-row"><span>Spec Lines</span><span id="statSpec">—</span></div>
+          <div class="stat-row"><span>Code Lines</span><span id="statCode">—</span></div>
+          <div class="stat-row"><span>Test Cases</span><span id="statTests">—</span></div>
+          <div class="stat-row"><span>Analysis Lines</span><span id="statAnalyze">—</span></div>
+          <div class="stat-row"><span>Converted Lines</span><span id="statConvert">—</span></div>
+          <div class="stat-row"><span>Tokens Used</span><span id="statTokens">0</span></div>
+        </div>
+      </div>
+
+    </div><!-- /ide-body -->
+
+    <div class="statusbar">
+      <div class="statusbar-left">
+        <span id="sbFile">💬 Prompt</span><span class="sb-sep">|</span><span id="sbStatus">Ready</span>
+      </div>
+      <div class="statusbar-right">
+        <span id="sbLang">—</span><span class="sb-sep">|</span>
+        <span>Eclipse·AI v2.0</span><span class="sb-sep">|</span><span>UTF-8</span>
+      </div>
+    </div>
+
+    <div class="loading-overlay hidden" id="loadingOverlay">
+      <div class="loading-box">
+        <div class="loading-spinner"></div>
+        <div class="loading-title" id="loadingTitle">Claude is thinking...</div>
+        <div class="loading-subtitle" id="loadingSubtitle">Processing...</div>
+        <div class="loading-bar"><div class="loading-fill"></div></div>
+      </div>
+    </div>
+
+  </div><!-- /ideShell -->
+
+  <script src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,770 @@
+/* Eclipse·AI IDE v2.0 — Application Logic */
+
+// ─── State ─────────────────────────────────────────────────────
+const state = {
+  apiKey: '',
+  contents: { spec: '', code: '', tests: '', review: '', analyze: '', convert: '' },
+  uploadedFiles: { analyze: [], convert: [] },  // { name, content }
+  totalTokens: 0,
+  projectName: 'MyProject',
+};
+let activeTab = 'prompt';
+
+// ─── API Key ────────────────────────────────────────────────────
+function connectAPI() {
+  const key = document.getElementById('apiKeyInput').value.trim();
+  if (!key || !key.startsWith('sk-')) {
+    alert('Please enter a valid Anthropic API key (starts with sk-)');
+    return;
+  }
+  state.apiKey = key;
+  document.getElementById('apiKeyModal').classList.add('hidden');
+  document.getElementById('ideShell').classList.remove('hidden');
+  addLog('info', 'Connected to Claude API successfully.');
+  addLog('info', 'Eclipse·AI v2.0 ready. Use the tabs above to get started.');
+}
+
+function changeApiKey() {
+  state.apiKey = '';
+  document.getElementById('apiKeyModal').classList.remove('hidden');
+  document.getElementById('ideShell').classList.add('hidden');
+}
+
+// ─── Tab Management ─────────────────────────────────────────────
+function switchTab(tab) {
+  activeTab = tab;
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  const tabEl = document.getElementById('tab-' + tab);
+  const panelEl = document.getElementById('panel-' + tab);
+  if (tabEl) tabEl.classList.add('active');
+  if (panelEl) panelEl.classList.add('active');
+  document.getElementById('sbFile').textContent = getTabLabel(tab);
+  updateLineNumbers(tab);
+
+  // If switching to converter's "From Analyzer" tab, refresh preview
+  if (tab === 'convert') refreshAnalyzedSourcePreview();
+}
+
+function getTabLabel(tab) {
+  const labels = {
+    prompt: '💬 Prompt', spec: '📋 specification.md', code: '⚙️ main.js',
+    tests: '🧪 tests.spec.js', review: '🔍 code-review.md',
+    analyze: '🔬 Project Analyzer', convert: '🔄 Tech Stack Converter'
+  };
+  return labels[tab] || tab;
+}
+
+function handleRunClick() {
+  if (activeTab === 'analyze') analyzeProject();
+  else if (activeTab === 'convert') convertProject();
+  else runGenerate(activeTab);
+}
+
+// ─── DOMContentLoaded ───────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  // Prompt char count
+  const ta = document.getElementById('promptInput');
+  if (ta) ta.addEventListener('input', () => {
+    document.getElementById('charCount').textContent = ta.value.length + ' characters';
+  });
+  // Enter key in API modal
+  const inp = document.getElementById('apiKeyInput');
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') connectAPI(); });
+});
+
+// ─── Helpers ────────────────────────────────────────────────────
+function updateProjectName(val) {
+  state.projectName = val || 'MyProject';
+  document.getElementById('projectName').textContent = state.projectName;
+}
+
+function loadExample() {
+  const examples = [
+    `Build a user authentication system with:
+- JWT access tokens (15min expiry) and refresh tokens (7 day expiry)
+- Refresh token rotation and revocation
+- Email/password registration with email verification
+- OAuth2 integration (Google, GitHub)
+- Password reset via email with secure tokens
+- Rate limiting (5 failed attempts → 15min lockout)
+- Session management with device tracking
+- Role-based access control (admin, user, moderator)
+- Audit logging for all auth events`,
+
+    `Create a real-time collaborative document editor with:
+- WebSocket-based live collaboration using Operational Transforms
+- User presence indicators and cursor positions
+- Document versioning with full history
+- Comments and suggestions mode
+- Export to PDF, DOCX, Markdown
+- Access control (owner, editor, viewer)
+- Offline editing with conflict resolution
+- Full-text search across all documents`,
+
+    `Develop a product catalog microservice with:
+- RESTful API with OpenAPI 3.0 documentation
+- Product CRUD with nested categories and attributes
+- Elasticsearch-powered full-text search with facets
+- Image upload to S3 with thumbnail generation
+- Redis caching with cache invalidation
+- Inventory tracking with low-stock alerts
+- Bulk import/export via CSV
+- Webhooks for inventory events`
+  ];
+  const ex = examples[Math.floor(Math.random() * examples.length)];
+  document.getElementById('promptInput').value = ex;
+  document.getElementById('charCount').textContent = ex.length + ' characters';
+}
+
+// ─── Claude API ─────────────────────────────────────────────────
+async function callClaude(systemPrompt, userMessage, label) {
+  const model = document.getElementById('modelSelect').value;
+  addLog('working', `Starting: ${label}...`);
+  showLoading(label);
+
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': state.apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true',
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 8096,
+      system: systemPrompt,
+      messages: [{ role: 'user', content: userMessage }],
+    }),
+  });
+
+  if (!response.ok) {
+    const err = await response.json();
+    throw new Error(err.error?.message || 'API Error ' + response.status);
+  }
+
+  const data = await response.json();
+  const text = data.content.map(b => b.text || '').join('');
+  state.totalTokens += (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0);
+  document.getElementById('statTokens').textContent = state.totalTokens.toLocaleString();
+  return text;
+}
+
+// ─── Original Generate Handlers ─────────────────────────────────
+async function runGenerate(type) {
+  if (!state.apiKey) { alert('Please connect your API key first.'); return; }
+  const prompt = document.getElementById('promptInput').value.trim();
+  const lang = document.getElementById('langSelect').value;
+  const arch = document.getElementById('archSelect').value;
+  const projectName = document.getElementById('projectNameInput').value || 'MyProject';
+  try {
+    if (type === 'spec') await generateSpec(prompt, lang, arch, projectName);
+    else if (type === 'code') await generateCode(lang, arch, projectName);
+    else if (type === 'tests') await generateTests(lang, projectName);
+    else if (type === 'review') await generateReview(lang);
+  } catch (err) {
+    hideLoading();
+    addLog('error', 'Error: ' + err.message);
+  }
+}
+
+async function generateSpec(prompt, lang, arch, projectName) {
+  if (!prompt) { alert('Please enter a prompt first.'); hideLoading(); return; }
+  const sys = `You are a senior software architect creating comprehensive technical specifications. Use Markdown with proper headings, tables, and code snippets.`;
+  const msg = `Create a detailed technical specification for:
+
+PROJECT NAME: ${projectName}
+LANGUAGE/FRAMEWORK: ${lang}
+ARCHITECTURE: ${arch}
+
+DESCRIPTION:
+${prompt}
+
+Include:
+1. Executive Summary
+2. Technical Requirements (Functional & Non-Functional)
+3. System Architecture & Design Patterns
+4. Data Models & Database Schema (field types, constraints, relationships)
+5. API Endpoints / Interface Contracts (method, path, request/response schemas)
+6. Authentication & Authorization Design
+7. Error Handling Strategy
+8. Performance Requirements & SLAs
+9. Security Considerations
+10. Scalability & Infrastructure Notes
+11. Dependencies & Third-Party Integrations
+12. Implementation Phases & Milestones
+13. Acceptance Criteria & Definition of Done`;
+
+  const result = await callClaude(sys, msg, 'Generating Specification');
+  state.contents.spec = result;
+  setEditorContent('spec', result);
+  markDone('spec');
+  switchTab('spec');
+  updateOutline(result);
+  document.getElementById('statSpec').textContent = countLines(result);
+  addLog('success', `✓ Specification generated (${countLines(result)} lines)`);
+  hideLoading();
+}
+
+async function generateCode(lang, arch, projectName) {
+  if (!state.contents.spec) { addLog('error', 'Generate a specification first!'); hideLoading(); return; }
+  const sys = `You are an expert ${lang} developer. Write complete, production-grade implementations with proper error handling, comments, and SOLID principles.`;
+  const msg = `Based on this specification, write a complete production-ready implementation.
+
+LANGUAGE/FRAMEWORK: ${lang}
+ARCHITECTURE: ${arch}
+PROJECT: ${projectName}
+
+SPECIFICATION:
+${state.contents.spec}
+
+Requirements:
+- Write complete runnable code (not pseudocode)
+- Include all imports and a package.json/requirements.txt/pom.xml at the top as a comment block
+- Implement ALL endpoints/functions from spec
+- Proper error handling with meaningful messages
+- JSDoc/docstrings/type hints throughout
+- Structure code in logical modules (indicate paths: // === FILE: src/routes/auth.js ===)
+- Include middleware (logging, rate limiting, auth)
+- Configuration via environment variables`;
+
+  const result = await callClaude(sys, msg, 'Generating Code');
+  state.contents.code = result;
+  setEditorContent('code', result);
+  markDone('code');
+  switchTab('code');
+  updateCodeMeta(lang);
+  document.getElementById('statCode').textContent = countLines(result);
+  addLog('success', `✓ Code generated (${countLines(result)} lines)`);
+  hideLoading();
+}
+
+async function generateTests(lang, projectName) {
+  if (!state.contents.spec && !state.contents.code) { addLog('error', 'Generate spec/code first!'); hideLoading(); return; }
+  const sys = `You are a QA engineer. Write comprehensive test suites covering unit, integration, E2E, edge cases, error scenarios, performance, and security.`;
+  const msg = `Write a comprehensive E2E test suite.
+
+LANGUAGE: ${lang} | PROJECT: ${projectName}
+
+SPECIFICATION:
+${state.contents.spec}
+
+IMPLEMENTATION (excerpt):
+${(state.contents.code || '').substring(0, 3500)}
+
+Generate:
+1. UNIT TESTS — Each function/method with mocks
+2. INTEGRATION TESTS — Component interactions & DB
+3. API/E2E TESTS — Full request/response cycle for all endpoints
+4. EDGE CASES — Boundary values, empty inputs, malformed data
+5. ERROR SCENARIOS — Network failures, invalid auth, rate limits
+6. PERFORMANCE TESTS — Load, concurrency, timeouts
+7. SECURITY TESTS — Injection, XSS, auth bypass
+
+Use the right framework (Jest/Mocha for JS, pytest for Python, JUnit for Java…)
+Include setup/teardown, DB seeding, descriptive Given-When-Then names.`;
+
+  const result = await callClaude(sys, msg, 'Generating Test Suite');
+  state.contents.tests = result;
+  setEditorContent('tests', result);
+  markDone('tests');
+  switchTab('tests');
+  const tc = countTestCases(result);
+  document.getElementById('statTests').textContent = tc;
+  addLog('success', `✓ Tests generated (${tc} test cases)`);
+  hideLoading();
+}
+
+async function generateReview(lang) {
+  if (!state.contents.code) { addLog('error', 'Generate code first!'); hideLoading(); return; }
+  const sys = `You are a senior engineering leader doing thorough code reviews. Give specific, actionable feedback by category and severity with concrete code examples.`;
+  const msg = `Conduct a comprehensive code review.
+
+LANGUAGE: ${lang}
+
+CODE:
+${state.contents.code}
+
+Provide:
+## 🔴 Critical Issues (Must Fix)
+## 🟡 Warnings (Should Fix)
+## 🟢 Suggestions (Nice to Have)
+## 📊 Code Quality Scorecard (rate 1-10: Readability, Error Handling, Security, Performance, Testability, Maintainability, Documentation)
+## 🏗 Architecture Assessment
+## 🔒 Security Analysis (OWASP Top 10)
+## ⚡ Performance Optimization
+## ✅ Summary & Top 5 Next Steps`;
+
+  const result = await callClaude(sys, msg, 'Running Code Review');
+  state.contents.review = result;
+  setEditorContent('review', result);
+  markDone('review');
+  switchTab('review');
+  addLog('success', '✓ Code review complete');
+  hideLoading();
+}
+
+async function runAll() {
+  const prompt = document.getElementById('promptInput').value.trim();
+  if (!prompt) { alert('Please enter a prompt first!'); return; }
+  if (!state.apiKey) { alert('Please connect your API key first.'); return; }
+  const lang = document.getElementById('langSelect').value;
+  const arch = document.getElementById('archSelect').value;
+  const projectName = document.getElementById('projectNameInput').value || 'MyProject';
+  try {
+    await generateSpec(prompt, lang, arch, projectName);
+    await generateCode(lang, arch, projectName);
+    await generateTests(lang, projectName);
+    await generateReview(lang);
+    addLog('success', '⚡ Full pipeline complete!');
+    switchTab('spec');
+  } catch (err) {
+    hideLoading();
+    addLog('error', 'Pipeline error: ' + err.message);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ─── PROJECT ANALYZER ─────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+
+// File upload handler
+function handleFileUpload(event, context) {
+  const files = Array.from(event.target.files);
+  if (!files.length) return;
+  readFilesIntoState(files, context);
+}
+
+function readFilesIntoState(files, context) {
+  let loaded = 0;
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      state.uploadedFiles[context].push({ name: file.name, content: e.target.result, size: file.size });
+      loaded++;
+      if (loaded === files.length) renderFileChips(context);
+    };
+    reader.readAsText(file);
+  });
+}
+
+function renderFileChips(context) {
+  const files = state.uploadedFiles[context];
+  const listId = context === 'analyze' ? 'uploadedFilesList' : 'convUploadedFilesList';
+  const listEl = document.getElementById(listId);
+  if (!listEl) return;
+  listEl.classList.remove('hidden');
+  listEl.innerHTML = files.map((f, i) =>
+    `<div class="file-chip">
+      <span>${f.name}</span>
+      <span style="color:var(--text-muted);font-size:10px">(${Math.round(f.size/1024)}KB)</span>
+      <span class="file-chip-remove" onclick="removeFile('${context}',${i})">✕</span>
+    </div>`
+  ).join('');
+  addLog('info', `${files.length} file(s) loaded for ${context === 'analyze' ? 'analysis' : 'conversion'}.`);
+}
+
+function removeFile(context, idx) {
+  state.uploadedFiles[context].splice(idx, 1);
+  renderFileChips(context);
+}
+
+// Drag and drop
+function onDragOver(e) { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+function onDrop(e, context) {
+  e.preventDefault();
+  e.currentTarget.classList.remove('drag-over');
+  const files = Array.from(e.dataTransfer.files);
+  readFilesIntoState(files, context);
+}
+
+// Build combined source string from uploads + paste
+function buildSourceCode(context) {
+  const files = state.uploadedFiles[context];
+  const pasteId = context === 'analyze' ? 'pasteCodeInput' : 'convertSourceCode';
+  const pasted = (document.getElementById(pasteId)?.value || '').trim();
+  let combined = '';
+  if (files.length > 0) {
+    combined = files.map(f => `// === FILE: ${f.name} ===\n${f.content}`).join('\n\n');
+  }
+  if (pasted) {
+    combined = combined ? combined + '\n\n' + pasted : pasted;
+  }
+  return combined;
+}
+
+async function analyzeProject() {
+  if (!state.apiKey) { alert('Please connect your API key first.'); return; }
+
+  const sourceCode = buildSourceCode('analyze');
+  if (!sourceCode.trim()) {
+    alert('Please upload files or paste code to analyze.');
+    return;
+  }
+
+  const depth = document.getElementById('analysisDepth').value;
+  const format = document.getElementById('analysisFormat').value;
+  const context = document.getElementById('analysisContext').value.trim();
+
+  const depthInstructions = {
+    full: `Generate a FULL analysis covering: Executive Summary, Tech Stack Detection, System Architecture, Data Models & Schema, API Endpoints & Contracts, Authentication & Authorization, Business Logic Flows, External Integrations, Configuration & Environment, Error Handling Patterns, Performance Characteristics, Security Assessment, Test Coverage Analysis, Code Quality Observations, Dependency Inventory.`,
+    spec: `Generate a SPECIFICATION focusing on: what the project does, its purpose and domain, key features and capabilities, user-facing functionality, business rules and workflows.`,
+    arch: `Generate an ARCHITECTURE ANALYSIS covering: overall architectural style, design patterns used, component structure and responsibilities, data flow, coupling and cohesion, scalability considerations, technology choices.`,
+    api: `Generate an API CONTRACTS document covering: all endpoints/functions (method, path, parameters, request/response schemas), authentication requirements per endpoint, error responses, rate limits if present.`,
+    data: `Generate a DATA MODEL document covering: all entities/models, fields with types and constraints, relationships (one-to-one, one-to-many, many-to-many), indexes, validation rules, migration patterns.`
+  };
+
+  const formatInstructions = {
+    markdown: 'Use rich Markdown with headers (##, ###), tables, and code blocks (```language).',
+    openapi: 'Output valid OpenAPI 3.0 YAML format.',
+    wiki: 'Use Confluence/Wiki style with sections, subsections, and callout boxes in Markdown.',
+    readme: 'Output as a comprehensive README.md with badges, table of contents, and all standard README sections.'
+  };
+
+  const sys = `You are an expert software archaeologist and technical documentation specialist.
+You analyze existing codebases and produce precise, comprehensive technical documentation.
+You are skilled at detecting patterns, frameworks, architectural decisions, and business logic from source code.
+${formatInstructions[format] || formatInstructions.markdown}`;
+
+  const userMsg = `Analyze the following project codebase and generate detailed documentation.
+
+${context ? `CONTEXT FROM USER: ${context}\n` : ''}
+ANALYSIS TYPE: ${depthInstructions[depth]}
+
+SOURCE CODE:
+\`\`\`
+${sourceCode.substring(0, 24000)}
+\`\`\`
+
+${sourceCode.length > 24000 ? `[Note: Code was truncated to 24,000 chars. Full length: ${sourceCode.length} chars]` : ''}
+
+Be extremely thorough. Infer intent from code patterns. Document every endpoint, model, function signature, and flow you find. Highlight any security concerns, technical debt, or noteworthy implementation decisions.`;
+
+  try {
+    document.getElementById('analyzeStatus').textContent = 'Analyzing...';
+    document.getElementById('analyzeStatus').className = 'split-col-badge active';
+    const result = await callClaude(sys, userMsg, 'Analyzing Project');
+    state.contents.analyze = result;
+    setEditorContent('analyze', result);
+    markDone('analyze');
+    document.getElementById('analyzeStatus').textContent = `✓ Done — ${countLines(result)} lines`;
+    document.getElementById('statAnalyze').textContent = countLines(result);
+    updateOutline(result);
+    addLog('success', `✓ Project analyzed (${countLines(result)} lines of documentation)`);
+    hideLoading();
+    // Refresh converter preview
+    refreshAnalyzedSourcePreview();
+  } catch (err) {
+    hideLoading();
+    document.getElementById('analyzeStatus').textContent = 'Error';
+    addLog('error', 'Analysis error: ' + err.message);
+  }
+}
+
+function useAnalyzedSpec() {
+  if (!state.contents.analyze) { addLog('error', 'No analysis yet. Run the analyzer first.'); return; }
+  state.contents.spec = state.contents.analyze;
+  setEditorContent('spec', state.contents.analyze);
+  markDone('spec');
+  document.getElementById('statSpec').textContent = countLines(state.contents.analyze);
+  updateOutline(state.contents.analyze);
+  switchTab('spec');
+  addLog('success', '✓ Analysis promoted to Specification tab. You can now generate code from it.');
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ─── TECH STACK CONVERTER ─────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+
+function switchConvInput(mode) {
+  ['paste', 'upload', 'analyzed'].forEach(m => {
+    document.getElementById('convInput' + m.charAt(0).toUpperCase() + m.slice(1)).classList.toggle('hidden', m !== mode);
+    document.getElementById('convTab' + m.charAt(0).toUpperCase() + m.slice(1)).classList.toggle('active', m === mode);
+  });
+}
+
+function refreshAnalyzedSourcePreview() {
+  const preview = document.getElementById('analyzedSourcePreview');
+  if (!preview) return;
+  if (state.contents.analyze || state.uploadedFiles.analyze.length > 0 || state.contents.spec) {
+    const src = state.contents.analyze || state.contents.spec || '';
+    const excerpt = src.substring(0, 400);
+    preview.innerHTML = `<div style="font-size:11px;color:var(--text-secondary);line-height:1.5">
+      <div style="color:var(--teal);font-weight:600;margin-bottom:6px">✓ Analyzed project available</div>
+      <div style="color:var(--text-muted);font-size:10px">${escapeHtml(excerpt)}${src.length > 400 ? '...' : ''}</div>
+    </div>`;
+  }
+}
+
+async function convertProject() {
+  if (!state.apiKey) { alert('Please connect your API key first.'); return; }
+
+  // Determine source code based on active input tab
+  let sourceCode = '';
+  const activeConvInput = document.querySelector('.conv-tab.active')?.id;
+
+  if (activeConvInput === 'convTabPaste') {
+    sourceCode = document.getElementById('convertSourceCode').value.trim();
+  } else if (activeConvInput === 'convTabUpload') {
+    sourceCode = buildSourceCode('convert');
+  } else if (activeConvInput === 'convTabAnalyzed') {
+    sourceCode = state.uploadedFiles.analyze.map(f => `// === FILE: ${f.name} ===\n${f.content}`).join('\n\n')
+      || document.getElementById('pasteCodeInput')?.value || '';
+    if (!sourceCode) {
+      alert('No analyzed project available. Go to the Analyzer tab first and upload/paste your project.');
+      return;
+    }
+  }
+
+  if (!sourceCode.trim()) {
+    alert('Please provide source code to convert (paste, upload, or use an analyzed project).');
+    return;
+  }
+
+  const fromLang = document.getElementById('convertFromLang').value;
+  const toLang = document.getElementById('convertToLang').value;
+  const mode = document.getElementById('conversionMode').value;
+  const include = document.getElementById('conversionInclude').value;
+  const notes = document.getElementById('conversionNotes').value.trim();
+
+  if (fromLang !== 'auto' && fromLang === toLang) {
+    alert('Source and target stacks are the same. Please select a different target.');
+    return;
+  }
+
+  const modeDescriptions = {
+    full: 'Perform a faithful 1:1 port. Every feature, function, class, and business logic must be preserved exactly. Use equivalent idioms in the target language.',
+    idiomatic: 'Port the functionality but rewrite using the target stack\'s idiomatic patterns, conventions, and best practices. Restructure code to feel native to the target ecosystem.',
+    modernize: 'Port the code and simultaneously upgrade it to use the latest patterns, APIs, and features of the target stack. Remove deprecated patterns.',
+    optimize: 'Port the code and optimize it for performance: use efficient data structures, async patterns, caching hints, and reduce unnecessary operations.'
+  };
+
+  const includeDescriptions = {
+    all: 'Include: (1) Complete converted source code with file structure, (2) package.json / requirements.txt / pom.xml / go.mod with all dependencies, (3) Converted tests, (4) Migration guide with step-by-step instructions, gotchas, and breaking changes.',
+    'code+deps': 'Include: (1) Complete converted source code, (2) Dependency file with all packages.',
+    code: 'Include only the converted source code.',
+    guide: 'Include only a detailed migration guide: what changed, what to watch out for, manual steps required, and equivalent package/library mappings.'
+  };
+
+  const sys = `You are an expert polyglot software engineer specializing in cross-stack code migration.
+You have deep expertise in ${fromLang !== 'auto' ? fromLang : 'all major programming languages'} and ${toLang}.
+You preserve all business logic, API contracts, and behavior while adapting to target-stack conventions.
+Structure your output clearly with file separators: // === FILE: path/to/file.ext ===`;
+
+  const userMsg = `Convert the following project to a new technology stack.
+
+SOURCE STACK: ${fromLang === 'auto' ? 'Auto-detect from code' : fromLang}
+TARGET STACK: ${toLang}
+CONVERSION MODE: ${modeDescriptions[mode]}
+OUTPUT SHOULD INCLUDE: ${includeDescriptions[include]}
+${notes ? `SPECIAL INSTRUCTIONS: ${notes}` : ''}
+
+SOURCE CODE:
+\`\`\`
+${sourceCode.substring(0, 20000)}
+\`\`\`
+${sourceCode.length > 20000 ? `\n[Truncated to 20,000 chars. Full length: ${sourceCode.length}]` : ''}
+
+REQUIREMENTS:
+1. Preserve ALL business logic, validation rules, and API contracts
+2. Map every library/package to the best equivalent in ${toLang}
+3. Use ${toLang}'s idiomatic error handling, async patterns, and project structure
+4. Add inline comments where the conversion is non-trivial
+5. Clearly mark each file with // === FILE: filepath ===
+6. If include mode requests tests, convert/rewrite all test cases using ${toLang}'s testing framework
+7. If include mode requests migration guide, provide detailed human-readable steps`;
+
+  try {
+    document.getElementById('convertStatus').textContent = 'Converting...';
+    document.getElementById('convertStatus').className = 'split-col-badge active';
+    const result = await callClaude(sys, userMsg, `Converting to ${toLang}`);
+    state.contents.convert = result;
+    setEditorContent('convert', result);
+    markDone('convert');
+    document.getElementById('convertStatus').textContent = `✓ ${toLang} — ${countLines(result)} lines`;
+    document.getElementById('statConvert').textContent = countLines(result);
+    addLog('success', `✓ Project converted to ${toLang} (${countLines(result)} lines)`);
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    document.getElementById('convertStatus').textContent = 'Error';
+    addLog('error', 'Conversion error: ' + err.message);
+  }
+}
+
+function downloadConvertedProject() {
+  const text = state.contents.convert;
+  if (!text) { addLog('error', 'Nothing to download yet.'); return; }
+  const toLang = document.getElementById('convertToLang')?.value || 'converted';
+  const safeName = toLang.replace(/[^a-z0-9]/gi, '-').toLowerCase();
+  const blob = new Blob([text], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${state.projectName}-${safeName}.txt`;
+  a.click();
+  addLog('success', `Downloaded converted project.`);
+}
+
+// ─── Editor Helpers ──────────────────────────────────────────────
+function setEditorContent(tab, content) {
+  const editor = document.getElementById('editor-' + tab);
+  if (!editor) return;
+  editor.textContent = content;
+  updateLineNumbers(tab);
+}
+
+function updateLineNumbers(tab) {
+  const editor = document.getElementById('editor-' + tab);
+  const lnEl = document.getElementById('lineNums-' + tab);
+  if (!editor || !lnEl) return;
+  const lines = (editor.textContent || '').split('\n').length;
+  lnEl.innerHTML = Array.from({ length: Math.min(lines, 5000) }, (_, i) => i + 1).join('<br>');
+}
+
+function markDone(tab) {
+  const badge = document.getElementById('badge-' + tab);
+  if (badge) badge.classList.remove('hidden');
+  const step = document.getElementById('step-' + tab);
+  if (step) {
+    step.classList.add('done');
+    const ss = document.getElementById('stepStatus-' + tab);
+    if (ss) ss.textContent = '✓';
+  }
+}
+
+function updateOutline(specContent) {
+  const outlineEl = document.getElementById('outlinePanel');
+  const headings = specContent.match(/^#{1,3}\s+.+/gm) || [];
+  if (headings.length === 0) { outlineEl.innerHTML = '<div class="outline-empty">No headings found</div>'; return; }
+  outlineEl.innerHTML = headings.map(h => {
+    const level = h.match(/^(#+)/)[1].length;
+    const text = h.replace(/^#+\s+/, '');
+    return `<div class="outline-item" style="padding-left:${(level-1)*12+8}px;font-size:${13-level}px">${escapeHtml(text)}</div>`;
+  }).join('');
+}
+
+function updateCodeMeta(lang) {
+  const ext = { 'JavaScript / Node.js': 'js', 'TypeScript / Node.js': 'ts', 'Python / FastAPI': 'py', 'Python / Django': 'py', 'Java / Spring Boot': 'java', 'Go': 'go', 'Rust': 'rs', 'C# / .NET': 'cs', 'Ruby on Rails': 'rb', 'PHP / Laravel': 'php' };
+  const e = ext[lang] || 'js';
+  document.getElementById('codeFileName').textContent = `⚙️ main.${e}`;
+  document.getElementById('codeLangBadge').textContent = lang.split('/')[0].trim();
+}
+
+function countLines(text) { return (text || '').split('\n').length; }
+
+function countTestCases(text) {
+  const patterns = [/\bit\s*\(/g, /\btest\s*\(/g, /\bdef test_/g, /\b@Test\b/g, /\bfunc Test/g];
+  let count = 0;
+  patterns.forEach(p => { const m = text.match(p); if (m) count += m.length; });
+  return count || Math.floor(countLines(text) / 8);
+}
+
+// ─── Console Log ────────────────────────────────────────────────
+function addLog(type, message) {
+  const log = document.getElementById('consoleLog');
+  const icons = { info: 'ℹ', success: '✓', error: '✗', working: '⟳' };
+  const entry = document.createElement('div');
+  entry.className = `log-entry ${type}`;
+  entry.innerHTML = `<span class="log-icon">${icons[type]}</span><span>${escapeHtml(message)}</span>`;
+  log.appendChild(entry);
+  log.scrollTop = log.scrollHeight;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─── Loading ────────────────────────────────────────────────────
+function showLoading(label) {
+  document.getElementById('loadingOverlay').classList.remove('hidden');
+  document.getElementById('loadingTitle').textContent = 'Claude is working...';
+  document.getElementById('loadingSubtitle').textContent = label;
+  document.getElementById('sbStatus').textContent = label + '...';
+}
+function hideLoading() {
+  document.getElementById('loadingOverlay').classList.add('hidden');
+  document.getElementById('sbStatus').textContent = 'Ready';
+}
+
+// ─── Copy & Download ────────────────────────────────────────────
+function copyContent(tab) {
+  const text = state.contents[tab] || document.getElementById('editor-' + tab)?.textContent || '';
+  if (!text.trim()) { addLog('error', 'Nothing to copy yet.'); return; }
+  navigator.clipboard.writeText(text).then(() => addLog('success', 'Copied to clipboard.'));
+}
+
+function downloadContent(tab, filename) {
+  const text = state.contents[tab];
+  if (!text) { addLog('error', 'Nothing to download yet.'); return; }
+  const blob = new Blob([text], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  addLog('success', `Downloaded ${filename}`);
+}
+
+function exportWorkspace() {
+  const files = {
+    'specification.md': state.contents.spec,
+    'main.js': state.contents.code,
+    'tests.spec.js': state.contents.tests,
+    'code-review.md': state.contents.review,
+    'analysis.md': state.contents.analyze,
+    'converted-project.txt': state.contents.convert,
+    'prompt.txt': document.getElementById('promptInput')?.value,
+  };
+  const content = Object.entries(files).filter(([,v]) => v)
+    .map(([k,v]) => `${'='.repeat(60)}\nFILE: ${k}\n${'='.repeat(60)}\n${v}`).join('\n\n');
+  if (!content) { addLog('error', 'No content to export.'); return; }
+  const blob = new Blob([content], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${state.projectName}_workspace.txt`;
+  a.click();
+  addLog('success', 'Workspace exported.');
+}
+
+// ─── Menu helpers ────────────────────────────────────────────────
+function toggleMenu(id) {
+  const menu = document.getElementById(id);
+  const wasOpen = menu.classList.contains('open');
+  document.querySelectorAll('.dropdown').forEach(d => d.classList.remove('open'));
+  if (!wasOpen) menu.classList.add('open');
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('.menu-item')) document.querySelectorAll('.dropdown').forEach(d => d.classList.remove('open'));
+});
+
+function newProject() { if (confirm('Start a new project? This will clear the current workspace.')) clearAll(); }
+
+function clearAll() {
+  state.contents = { spec:'', code:'', tests:'', review:'', analyze:'', convert:'' };
+  state.uploadedFiles = { analyze:[], convert:[] };
+  ['spec','code','tests','review','analyze','convert'].forEach(tab => {
+    const editor = document.getElementById('editor-' + tab);
+    if (editor) editor.innerHTML = `<div class="empty-editor-hint"><div class="hint-icon">${getTabIcon(tab)}</div><div class="hint-title">Empty</div><div class="hint-text">Generate content using the AI pipeline.</div></div>`;
+    const badge = document.getElementById('badge-' + tab);
+    if (badge) badge.classList.add('hidden');
+    const step = document.getElementById('step-' + tab);
+    if (step) { step.classList.remove('done'); const ss = document.getElementById('stepStatus-'+tab); if(ss) ss.textContent='⏳'; }
+  });
+  ['uploadedFilesList','convUploadedFilesList'].forEach(id => { const el = document.getElementById(id); if(el){el.classList.add('hidden');el.innerHTML='';} });
+  const promptEl = document.getElementById('promptInput'); if(promptEl) promptEl.value='';
+  const pasteEl = document.getElementById('pasteCodeInput'); if(pasteEl) pasteEl.value='';
+  const convEl = document.getElementById('convertSourceCode'); if(convEl) convEl.value='';
+  document.getElementById('charCount').textContent='0 characters';
+  ['statSpec','statCode','statTests','statAnalyze','statConvert'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent='—'; });
+  document.getElementById('consoleLog').innerHTML='<div class="log-entry info"><span class="log-icon">ℹ</span><span>Workspace cleared.</span></div>';
+  switchTab('prompt');
+}
+
+function getTabIcon(tab) {
+  return { spec:'📋', code:'⚙️', tests:'🧪', review:'🔍', analyze:'🔬', convert:'🔄' }[tab] || '📄';
+}
+
+function toggleTreeNode(el) {
+  const children = el.parentElement.querySelector('.tree-children');
+  if (children) children.style.display = children.style.display === 'none' ? '' : 'none';
+}
