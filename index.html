@@ -58,6 +58,7 @@
               <div style="border-top:1px solid #2a2f45;margin:4px 0"></div>
               <div onclick="switchTab('analyze')">🔬 Analyze Existing Project</div>
               <div onclick="switchTab('convert')">🔄 Convert Tech Stack</div>
+              <div onclick="switchTab('deploy')">🚀 Deploy to Platform</div>
             </div>
           </div>
           <div class="menu-item" onclick="changeApiKey()">Settings</div>
@@ -87,6 +88,7 @@
             <div class="tree-item" onclick="switchTab('review')"><span class="tree-icon-file">🔍</span> code-review.md</div>
             <div class="tree-item" onclick="switchTab('analyze')"><span class="tree-icon-file">🔬</span> analysis.md</div>
             <div class="tree-item" onclick="switchTab('convert')"><span class="tree-icon-file">🔄</span> converted-project</div>
+            <div class="tree-item" onclick="switchTab('deploy')"><span class="tree-icon-file">🚀</span> deploy-config</div>
           </div>
         </div>
         <div class="sidebar-section-header">OUTLINE</div>
@@ -103,6 +105,7 @@
           <div class="tab" id="tab-review" onclick="switchTab('review')"><span>🔍 Review</span><span class="tab-badge hidden" id="badge-review">✓</span></div>
           <div class="tab tab-special" id="tab-analyze" onclick="switchTab('analyze')"><span>🔬 Analyzer</span><span class="tab-badge hidden" id="badge-analyze">✓</span></div>
           <div class="tab tab-special" id="tab-convert" onclick="switchTab('convert')"><span>🔄 Converter</span><span class="tab-badge hidden" id="badge-convert">✓</span></div>
+          <div class="tab tab-deploy" id="tab-deploy" onclick="switchTab('deploy')"><span>🚀 Deploy</span><span class="tab-badge hidden" id="badge-deploy">✓</span></div>
         </div>
 
         <!-- PROMPT PANEL -->
@@ -501,6 +504,131 @@ Examples:
           </div>
         </div>
 
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <!-- DEPLOY PANEL -->
+        <!-- ═══════════════════════════════════════════════════════ -->
+        <div class="panel" id="panel-deploy">
+          <div class="panel-toolbar">
+            <div class="panel-toolbar-left">
+              <span class="panel-file-name">🚀 Deploy to Platform</span>
+              <span class="panel-lang-badge panel-lang-badge--new">NEW</span>
+            </div>
+            <div class="panel-toolbar-right">
+              <button class="tb-btn" onclick="copyDeployOutput()">⎘ Copy Config</button>
+              <button class="tb-btn" onclick="downloadDeployBundle()">↓ Download Bundle</button>
+            </div>
+          </div>
+          <div class="deploy-workspace">
+            <!-- Left: Platform picker + options -->
+            <div class="deploy-left">
+              <div class="deploy-section-title">Choose Hosting Platform</div>
+              <div class="platform-grid">
+                <div class="platform-card" id="plat-github" onclick="selectPlatform('github')"><div class="plat-logo">🐙</div><div class="plat-name">GitHub Pages</div><div class="plat-tag">Free · Static</div></div>
+                <div class="platform-card" id="plat-netlify" onclick="selectPlatform('netlify')"><div class="plat-logo">🟢</div><div class="plat-name">Netlify</div><div class="plat-tag">Free · Static + Functions</div></div>
+                <div class="platform-card" id="plat-vercel" onclick="selectPlatform('vercel')"><div class="plat-logo">▲</div><div class="plat-name">Vercel</div><div class="plat-tag">Free · Serverless</div></div>
+                <div class="platform-card" id="plat-cloudflare" onclick="selectPlatform('cloudflare')"><div class="plat-logo">🔶</div><div class="plat-name">Cloudflare Pages</div><div class="plat-tag">Free · Edge CDN</div></div>
+                <div class="platform-card" id="plat-railway" onclick="selectPlatform('railway')"><div class="plat-logo">🚂</div><div class="plat-name">Railway</div><div class="plat-tag">Paid · Full-stack</div></div>
+                <div class="platform-card" id="plat-render" onclick="selectPlatform('render')"><div class="plat-logo">⚙️</div><div class="plat-name">Render</div><div class="plat-tag">Free tier · Full-stack</div></div>
+                <div class="platform-card" id="plat-heroku" onclick="selectPlatform('heroku')"><div class="plat-logo">💜</div><div class="plat-name">Heroku</div><div class="plat-tag">Paid · PaaS</div></div>
+                <div class="platform-card" id="plat-docker" onclick="selectPlatform('docker')"><div class="plat-logo">🐳</div><div class="plat-name">Docker / VPS</div><div class="plat-tag">Any server · Full control</div></div>
+                <div class="platform-card" id="plat-aws" onclick="selectPlatform('aws')"><div class="plat-logo">☁️</div><div class="plat-name">AWS</div><div class="plat-tag">EC2 · ECS · Lambda · S3</div></div>
+                <div class="platform-card" id="plat-gcp" onclick="selectPlatform('gcp')"><div class="plat-logo">🌐</div><div class="plat-name">Google Cloud</div><div class="plat-tag">Cloud Run · GKE · Firebase</div></div>
+                <div class="platform-card" id="plat-azure" onclick="selectPlatform('azure')"><div class="plat-logo">🔷</div><div class="plat-name">Microsoft Azure</div><div class="plat-tag">App Service · AKS · Functions</div></div>
+                <div class="platform-card" id="plat-digitalocean" onclick="selectPlatform('digitalocean')"><div class="plat-logo">🌊</div><div class="plat-name">DigitalOcean</div><div class="plat-tag">Droplets · App Platform</div></div>
+              </div>
+
+              <!-- Options (shown after platform selected) -->
+              <div class="deploy-options hidden" id="deployOptions">
+                <div class="deploy-section-title" id="deployOptionsTitle">⚙️ Configuration</div>
+                <div class="config-block">
+                  <div class="config-row">
+                    <div class="config-field">
+                      <label>App Name</label>
+                      <input type="text" id="deployProjectName" placeholder="my-app"/>
+                    </div>
+                    <div class="config-field">
+                      <label>Environment</label>
+                      <select id="deployEnv">
+                        <option value="production">Production</option>
+                        <option value="staging">Staging</option>
+                        <option value="development">Development</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="config-row" style="margin-top:10px">
+                    <div class="config-field">
+                      <label>Runtime Version</label>
+                      <select id="deployRuntime">
+                        <option>Node.js 20.x (LTS)</option><option>Node.js 18.x</option>
+                        <option>Python 3.12</option><option>Python 3.11</option>
+                        <option>Java 21</option><option>Java 17</option>
+                        <option>Go 1.22</option><option>Ruby 3.3</option>
+                        <option>PHP 8.3</option><option>Rust latest</option>
+                      </select>
+                    </div>
+                    <div class="config-field">
+                      <label>Build Command</label>
+                      <input type="text" id="deployBuildCmd" placeholder="npm run build"/>
+                    </div>
+                  </div>
+                  <div class="config-row" style="margin-top:10px">
+                    <div class="config-field">
+                      <label>Start / Run Command</label>
+                      <input type="text" id="deployStartCmd" placeholder="npm start"/>
+                    </div>
+                    <div class="config-field">
+                      <label>Port</label>
+                      <input type="text" id="deployPort" placeholder="3000" style="max-width:100px"/>
+                    </div>
+                  </div>
+                  <div class="config-field" style="margin-top:10px">
+                    <label>Environment Variables (KEY=value, one per line)</label>
+                    <textarea id="deployEnvVars" class="split-textarea" style="height:72px" placeholder="NODE_ENV=production&#10;DATABASE_URL=postgresql://...&#10;JWT_SECRET=changeme"></textarea>
+                  </div>
+                  <!-- Platform-specific extras injected here -->
+                  <div id="deployExtras"></div>
+                </div>
+
+                <div class="deploy-gen-block">
+                  <div class="deploy-section-title">📦 Generate Files</div>
+                  <div class="deploy-checks">
+                    <label class="deploy-check"><input type="checkbox" id="chkDeployConfig" checked/> Platform config file</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkCicd" checked/> GitHub Actions CI/CD pipeline</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkDockerfile"/> Dockerfile</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkDockerCompose"/> docker-compose.yml</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkNginx"/> nginx.conf</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkEnvExample" checked/> .env.example</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkHealthcheck"/> Healthcheck endpoint</label>
+                    <label class="deploy-check"><input type="checkbox" id="chkStepByStep" checked/> Step-by-step deploy guide</label>
+                  </div>
+                </div>
+
+                <button class="btn-action-big btn-deploy-color" onclick="generateDeployment()">
+                  🚀 Generate Deployment Package
+                </button>
+              </div>
+            </div><!-- /deploy-left -->
+
+            <!-- Right: Output -->
+            <div class="deploy-right">
+              <div class="deploy-right-header">
+                <div class="deploy-output-tabs" id="deployOutputTabs"></div>
+                <div class="deploy-status-badge" id="deployStatusBadge">Select a platform →</div>
+              </div>
+              <div class="editor-container" style="flex:1">
+                <div class="line-numbers" id="lineNums-deploy"></div>
+                <div class="code-editor" id="editor-deploy" spellcheck="false">
+                  <div class="empty-editor-hint" id="deployEmptyHint">
+                    <div class="hint-icon">🚀</div>
+                    <div class="hint-title">Choose Your Hosting Platform</div>
+                    <div class="hint-text">Select a platform on the left, fill in your configuration, and Claude will generate all config files, CI/CD pipelines, Dockerfiles, and a step-by-step deployment guide.</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div><!-- /panel-deploy -->
+
       </div><!-- /editor-area -->
 
       <!-- Right Sidebar -->
@@ -528,6 +656,7 @@ Examples:
           <button class="qa-btn" onclick="runAll()">⚡ Run All</button>
           <button class="qa-btn qa-btn--special" onclick="switchTab('analyze')">🔬 Analyze Project</button>
           <button class="qa-btn qa-btn--special" onclick="switchTab('convert')">🔄 Convert Stack</button>
+          <button class="qa-btn qa-btn--deploy" onclick="switchTab('deploy')">🚀 Deploy Project</button>
         </div>
         <div class="sidebar-section-header">STATS</div>
         <div class="stats-panel">
@@ -536,6 +665,7 @@ Examples:
           <div class="stat-row"><span>Test Cases</span><span id="statTests">—</span></div>
           <div class="stat-row"><span>Analysis Lines</span><span id="statAnalyze">—</span></div>
           <div class="stat-row"><span>Converted Lines</span><span id="statConvert">—</span></div>
+          <div class="stat-row"><span>Deploy Configs</span><span id="statDeploy">—</span></div>
           <div class="stat-row"><span>Tokens Used</span><span id="statTokens">0</span></div>
         </div>
       </div>

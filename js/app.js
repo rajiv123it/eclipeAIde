@@ -50,7 +50,8 @@ function getTabLabel(tab) {
   const labels = {
     prompt: '💬 Prompt', spec: '📋 specification.md', code: '⚙️ main.js',
     tests: '🧪 tests.spec.js', review: '🔍 code-review.md',
-    analyze: '🔬 Project Analyzer', convert: '🔄 Tech Stack Converter'
+    analyze: '🔬 Project Analyzer', convert: '🔄 Tech Stack Converter',
+    deploy: '🚀 Deploy to Platform'
   };
   return labels[tab] || tab;
 }
@@ -740,9 +741,9 @@ document.addEventListener('click', e => {
 function newProject() { if (confirm('Start a new project? This will clear the current workspace.')) clearAll(); }
 
 function clearAll() {
-  state.contents = { spec:'', code:'', tests:'', review:'', analyze:'', convert:'' };
+  state.contents = { spec:'', code:'', tests:'', review:'', analyze:'', convert:'', deploy:'' };
   state.uploadedFiles = { analyze:[], convert:[] };
-  ['spec','code','tests','review','analyze','convert'].forEach(tab => {
+  ['spec','code','tests','review','analyze','convert','deploy'].forEach(tab => {
     const editor = document.getElementById('editor-' + tab);
     if (editor) editor.innerHTML = `<div class="empty-editor-hint"><div class="hint-icon">${getTabIcon(tab)}</div><div class="hint-title">Empty</div><div class="hint-text">Generate content using the AI pipeline.</div></div>`;
     const badge = document.getElementById('badge-' + tab);
@@ -755,16 +756,502 @@ function clearAll() {
   const pasteEl = document.getElementById('pasteCodeInput'); if(pasteEl) pasteEl.value='';
   const convEl = document.getElementById('convertSourceCode'); if(convEl) convEl.value='';
   document.getElementById('charCount').textContent='0 characters';
-  ['statSpec','statCode','statTests','statAnalyze','statConvert'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent='—'; });
+  ['statSpec','statCode','statTests','statAnalyze','statConvert','statDeploy'].forEach(id => { const el=document.getElementById(id); if(el) el.textContent='—'; });
   document.getElementById('consoleLog').innerHTML='<div class="log-entry info"><span class="log-icon">ℹ</span><span>Workspace cleared.</span></div>';
   switchTab('prompt');
 }
 
 function getTabIcon(tab) {
-  return { spec:'📋', code:'⚙️', tests:'🧪', review:'🔍', analyze:'🔬', convert:'🔄' }[tab] || '📄';
+  return { spec:'📋', code:'⚙️', tests:'🧪', review:'🔍', analyze:'🔬', convert:'🔄', deploy:'🚀' }[tab] || '📄';
 }
 
 function toggleTreeNode(el) {
   const children = el.parentElement.querySelector('.tree-children');
   if (children) children.style.display = children.style.display === 'none' ? '' : 'none';
+}
+
+// ══════════════════════════════════════════════════════════════════
+// ─── DEPLOY TO PLATFORM ───────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+
+const PLATFORMS = {
+  github: {
+    name: 'GitHub Pages', icon: '🐙', color: '#6e7681',
+    desc: 'Free static hosting directly from your GitHub repository.',
+    buildCmdDefault: 'npm run build', startCmdDefault: '', portDefault: '',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Publish Directory</label>
+      <input type="text" id="ghPublishDir" placeholder="dist or build or . (root)"/>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Custom Domain (optional)</label>
+      <input type="text" id="ghDomain" placeholder="mysite.com"/>
+    </div>`
+  },
+  netlify: {
+    name: 'Netlify', icon: '🟢', color: '#00c7b7',
+    desc: 'Deploy with instant CDN, serverless functions, and form handling.',
+    buildCmdDefault: 'npm run build', startCmdDefault: '', portDefault: '',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Publish Directory</label>
+      <input type="text" id="netlifyPublishDir" placeholder="dist"/>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Functions Directory (optional)</label>
+      <input type="text" id="netlifyFunctionsDir" placeholder="netlify/functions"/>
+    </div>`
+  },
+  vercel: {
+    name: 'Vercel', icon: '▲', color: '#ffffff',
+    desc: 'Zero-config deployments with edge functions and global CDN.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'npm start', portDefault: '3000',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Framework Preset</label>
+      <select id="vercelFramework">
+        <option value="nextjs">Next.js</option><option value="react">Create React App</option>
+        <option value="vite">Vite</option><option value="nuxtjs">Nuxt.js</option>
+        <option value="svelte">SvelteKit</option><option value="other">Other / Node.js API</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Output Directory</label>
+      <input type="text" id="vercelOutputDir" placeholder=".next or dist"/>
+    </div>`
+  },
+  cloudflare: {
+    name: 'Cloudflare Pages', icon: '🔶', color: '#f38020',
+    desc: 'Ultra-fast edge deployments with unlimited bandwidth.',
+    buildCmdDefault: 'npm run build', startCmdDefault: '', portDefault: '',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Build Output Directory</label>
+      <input type="text" id="cfOutputDir" placeholder="dist"/>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Compatibility Date</label>
+      <input type="text" id="cfCompatDate" placeholder="2024-01-01"/>
+    </div>`
+  },
+  railway: {
+    name: 'Railway', icon: '🚂', color: '#0B0D0E',
+    desc: 'Full-stack PaaS with automatic builds, databases, and scaling.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'npm start', portDefault: '3000',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Service Type</label>
+      <select id="railwayServiceType">
+        <option>Web Service</option><option>Worker</option><option>Cron Job</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Add Database</label>
+      <select id="railwayDb">
+        <option value="none">None</option><option value="postgres">PostgreSQL</option>
+        <option value="mysql">MySQL</option><option value="redis">Redis</option>
+        <option value="mongodb">MongoDB</option>
+      </select>
+    </div>`
+  },
+  render: {
+    name: 'Render', icon: '⚙️', color: '#46E3B7',
+    desc: 'Free tier web services, cron jobs, and managed databases.',
+    buildCmdDefault: 'npm install && npm run build', startCmdDefault: 'node index.js', portDefault: '10000',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Service Type</label>
+      <select id="renderServiceType">
+        <option>Web Service</option><option>Static Site</option>
+        <option>Background Worker</option><option>Cron Job</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Health Check Path</label>
+      <input type="text" id="renderHealthPath" placeholder="/health"/>
+    </div>`
+  },
+  heroku: {
+    name: 'Heroku', icon: '💜', color: '#79589f',
+    desc: 'Classic PaaS with add-ons ecosystem and easy CLI deploys.',
+    buildCmdDefault: '', startCmdDefault: 'node index.js', portDefault: '',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Dyno Type</label>
+      <select id="herokuDynoType">
+        <option>web</option><option>worker</option><option>clock</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Buildpack</label>
+      <select id="herokuBuildpack">
+        <option value="nodejs">Node.js</option><option value="python">Python</option>
+        <option value="java">Java</option><option value="ruby">Ruby</option>
+        <option value="php">PHP</option><option value="go">Go</option>
+      </select>
+    </div>`
+  },
+  docker: {
+    name: 'Docker / VPS', icon: '🐳', color: '#2496ED',
+    desc: 'Full control with Docker containers on any VPS or bare-metal server.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'node server.js', portDefault: '3000',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Base Image</label>
+      <select id="dockerBaseImage">
+        <option>node:20-alpine</option><option>node:20-slim</option>
+        <option>python:3.12-slim</option><option>openjdk:21-slim</option>
+        <option>golang:1.22-alpine</option><option>ubuntu:22.04</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Include Reverse Proxy</label>
+      <select id="dockerReverseProxy">
+        <option value="nginx">Nginx</option><option value="traefik">Traefik</option>
+        <option value="caddy">Caddy</option><option value="none">None</option>
+      </select>
+    </div>`
+  },
+  aws: {
+    name: 'AWS', icon: '☁️', color: '#FF9900',
+    desc: 'Enterprise-grade cloud with EC2, ECS, Lambda, S3, and more.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'npm start', portDefault: '3000',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Deployment Target</label>
+      <select id="awsTarget">
+        <option value="ec2">EC2 (Virtual Machine)</option>
+        <option value="ecs">ECS Fargate (Containers)</option>
+        <option value="lambda">Lambda (Serverless)</option>
+        <option value="eb">Elastic Beanstalk (PaaS)</option>
+        <option value="s3">S3 + CloudFront (Static)</option>
+        <option value="apprunner">App Runner (Managed)</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>AWS Region</label>
+      <select id="awsRegion">
+        <option>us-east-1</option><option>us-west-2</option><option>eu-west-1</option>
+        <option>eu-central-1</option><option>ap-south-1</option><option>ap-southeast-1</option>
+        <option>ap-northeast-1</option>
+      </select>
+    </div>`
+  },
+  gcp: {
+    name: 'Google Cloud', icon: '🌐', color: '#4285F4',
+    desc: 'Scalable cloud with Cloud Run, GKE, Firebase, and App Engine.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'npm start', portDefault: '8080',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Deployment Target</label>
+      <select id="gcpTarget">
+        <option value="cloudrun">Cloud Run (Serverless Containers)</option>
+        <option value="gke">GKE (Kubernetes)</option>
+        <option value="appengine">App Engine</option>
+        <option value="firebase">Firebase Hosting (Static)</option>
+        <option value="cloudfunctions">Cloud Functions</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>GCP Region</label>
+      <select id="gcpRegion">
+        <option>us-central1</option><option>us-east1</option><option>europe-west1</option>
+        <option>europe-west4</option><option>asia-south1</option><option>asia-southeast1</option>
+      </select>
+    </div>`
+  },
+  azure: {
+    name: 'Microsoft Azure', icon: '🔷', color: '#0078D4',
+    desc: 'Enterprise cloud with App Service, AKS, Functions, and Static Web Apps.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'npm start', portDefault: '8080',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Deployment Target</label>
+      <select id="azureTarget">
+        <option value="appservice">App Service (PaaS)</option>
+        <option value="aks">AKS (Kubernetes)</option>
+        <option value="functions">Azure Functions (Serverless)</option>
+        <option value="staticwebapps">Static Web Apps</option>
+        <option value="containerinstances">Container Instances</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Azure Region</label>
+      <select id="azureRegion">
+        <option>East US</option><option>West US 2</option><option>West Europe</option>
+        <option>North Europe</option><option>Southeast Asia</option><option>Central India</option>
+      </select>
+    </div>`
+  },
+  digitalocean: {
+    name: 'DigitalOcean', icon: '🌊', color: '#0080FF',
+    desc: 'Developer-friendly cloud with Droplets, App Platform, and managed DBs.',
+    buildCmdDefault: 'npm run build', startCmdDefault: 'npm start', portDefault: '8080',
+    extras: `<div class="config-field" style="margin-top:10px">
+      <label>Deployment Target</label>
+      <select id="doTarget">
+        <option value="appplatform">App Platform (PaaS)</option>
+        <option value="droplet">Droplet (VM)</option>
+        <option value="kubernetes">Kubernetes (DOKS)</option>
+      </select>
+    </div>
+    <div class="config-field" style="margin-top:10px">
+      <label>Region</label>
+      <select id="doRegion">
+        <option>nyc3</option><option>sfo3</option><option>ams3</option>
+        <option>fra1</option><option>sgp1</option><option>blr1</option>
+      </select>
+    </div>`
+  }
+};
+
+let selectedPlatform = null;
+let deployOutputFiles = {}; // filename -> content
+let activeDeployFile = null;
+
+function selectPlatform(key) {
+  selectedPlatform = key;
+  // Highlight selected card
+  document.querySelectorAll('.platform-card').forEach(c => c.classList.remove('selected'));
+  const card = document.getElementById('plat-' + key);
+  if (card) card.classList.add('selected');
+
+  const plat = PLATFORMS[key];
+  if (!plat) return;
+
+  // Fill defaults
+  const pname = document.getElementById('deployProjectName');
+  if (pname && !pname.value) pname.value = (state.projectName || 'my-app').toLowerCase().replace(/\s+/g, '-');
+  const buildEl = document.getElementById('deployBuildCmd');
+  if (buildEl) buildEl.value = plat.buildCmdDefault;
+  const startEl = document.getElementById('deployStartCmd');
+  if (startEl) startEl.value = plat.startCmdDefault;
+  const portEl = document.getElementById('deployPort');
+  if (portEl) portEl.value = plat.portDefault;
+
+  // Render extras
+  document.getElementById('deployExtras').innerHTML = plat.extras || '';
+  document.getElementById('deployOptionsTitle').textContent = `⚙️ ${plat.name} Configuration`;
+
+  // Show options panel
+  document.getElementById('deployOptions').classList.remove('hidden');
+
+  // Update status badge
+  const badge = document.getElementById('deployStatusBadge');
+  badge.textContent = `${plat.icon} ${plat.name} selected`;
+  badge.className = 'deploy-status-badge';
+
+  addLog('info', `Platform selected: ${plat.name}. Fill in config and generate.`);
+}
+
+async function generateDeployment() {
+  if (!state.apiKey) { alert('Please connect your API key first.'); return; }
+  if (!selectedPlatform) { alert('Please select a hosting platform first.'); return; }
+
+  const plat = PLATFORMS[selectedPlatform];
+  const appName = document.getElementById('deployProjectName').value || 'my-app';
+  const env = document.getElementById('deployEnv').value;
+  const runtime = document.getElementById('deployRuntime').value;
+  const buildCmd = document.getElementById('deployBuildCmd').value;
+  const startCmd = document.getElementById('deployStartCmd').value;
+  const port = document.getElementById('deployPort').value || '3000';
+  const envVars = document.getElementById('deployEnvVars').value;
+
+  const wantConfig   = document.getElementById('chkDeployConfig').checked;
+  const wantCicd     = document.getElementById('chkCicd').checked;
+  const wantDocker   = document.getElementById('chkDockerfile').checked;
+  const wantCompose  = document.getElementById('chkDockerCompose').checked;
+  const wantNginx    = document.getElementById('chkNginx').checked;
+  const wantEnv      = document.getElementById('chkEnvExample').checked;
+  const wantHealth   = document.getElementById('chkHealthcheck').checked;
+  const wantGuide    = document.getElementById('chkStepByStep').checked;
+
+  // Collect platform-specific extras
+  const extras = collectPlatformExtras(selectedPlatform);
+
+  // Build project context from generated code/spec if available
+  const projectContext = [
+    state.contents.spec ? `SPECIFICATION SUMMARY:\n${state.contents.spec.substring(0, 1500)}` : '',
+    state.contents.code ? `CODE SNIPPET (first 1500 chars):\n${state.contents.code.substring(0, 1500)}` : '',
+  ].filter(Boolean).join('\n\n') || 'No project code provided yet — generate generic best-practice configs.';
+
+  const requestedFiles = [
+    wantConfig   && `Platform config file (${getPlatformConfigFilename(selectedPlatform)})`,
+    wantCicd     && `GitHub Actions CI/CD workflow (.github/workflows/deploy.yml)`,
+    wantDocker   && `Dockerfile (multi-stage, optimized)`,
+    wantCompose  && `docker-compose.yml (with services, volumes, networks)`,
+    wantNginx    && `nginx.conf (reverse proxy + SSL hints)`,
+    wantEnv      && `.env.example (all required env vars with comments)`,
+    wantHealth   && `Healthcheck endpoint code snippet`,
+    wantGuide    && `Step-by-step deployment guide (markdown)`,
+  ].filter(Boolean).join('\n- ');
+
+  const sys = `You are a DevOps expert and deployment specialist with deep knowledge of ${plat.name}.
+You generate production-ready deployment configurations, CI/CD pipelines, and infrastructure-as-code.
+Always follow security best practices: never hardcode secrets, use env vars, add proper health checks.
+Structure each file clearly with a header comment: // === FILE: filename ===\n[content]`;
+
+  const msg = `Generate a complete deployment package for ${plat.name}.
+
+APP NAME: ${appName}
+PLATFORM: ${plat.name}
+ENVIRONMENT: ${env}
+RUNTIME: ${runtime}
+BUILD COMMAND: ${buildCmd || 'none'}
+START COMMAND: ${startCmd || 'none'}
+PORT: ${port}
+${extras ? `PLATFORM-SPECIFIC CONFIG:\n${extras}` : ''}
+${envVars ? `ENVIRONMENT VARIABLES:\n${envVars}` : ''}
+
+PROJECT CONTEXT:
+${projectContext}
+
+GENERATE THESE FILES (separate each with // === FILE: path/filename ===):
+- ${requestedFiles}
+
+For each file:
+- Include detailed inline comments explaining every section
+- Follow ${plat.name} best practices and official documentation conventions
+- Add security hardening (non-root user in Docker, least-privilege IAM, secret management)
+- Include monitoring/logging hooks where appropriate
+- Add cost optimization notes as comments for cloud platforms
+
+${wantGuide ? `The step-by-step guide should include:
+1. Prerequisites & account setup
+2. CLI tool installation commands
+3. Initial project setup / repository configuration
+4. First deployment walkthrough (exact commands to run)
+5. Environment variables configuration
+6. Custom domain setup (if applicable)
+7. Monitoring & logging setup
+8. Rollback procedure
+9. Common troubleshooting issues & fixes
+10. Cost estimate / free tier limits` : ''}`;
+
+  try {
+    document.getElementById('deployStatusBadge').textContent = 'Generating...';
+    document.getElementById('deployStatusBadge').className = 'deploy-status-badge active';
+    const result = await callClaude(sys, msg, `Generating ${plat.name} deployment package`);
+    parseAndDisplayDeployOutput(result, plat);
+    markDone('deploy');
+    document.getElementById('statDeploy').textContent = Object.keys(deployOutputFiles).length + ' files';
+    addLog('success', `✓ ${plat.name} deployment package generated (${Object.keys(deployOutputFiles).length} files)`);
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    document.getElementById('deployStatusBadge').textContent = 'Error';
+    addLog('error', 'Deploy generation error: ' + err.message);
+  }
+}
+
+function collectPlatformExtras(key) {
+  const getVal = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+  const extras = {
+    github:      `Publish dir: ${getVal('ghPublishDir') || 'dist'}, Custom domain: ${getVal('ghDomain') || 'none'}`,
+    netlify:     `Publish dir: ${getVal('netlifyPublishDir') || 'dist'}, Functions dir: ${getVal('netlifyFunctionsDir') || 'none'}`,
+    vercel:      `Framework: ${getVal('vercelFramework')}, Output dir: ${getVal('vercelOutputDir') || '.next'}`,
+    cloudflare:  `Output dir: ${getVal('cfOutputDir') || 'dist'}, Compat date: ${getVal('cfCompatDate') || '2024-01-01'}`,
+    railway:     `Service type: ${getVal('railwayServiceType')}, Database: ${getVal('railwayDb')}`,
+    render:      `Service type: ${getVal('renderServiceType')}, Health path: ${getVal('renderHealthPath') || '/health'}`,
+    heroku:      `Dyno: ${getVal('herokuDynoType')}, Buildpack: ${getVal('herokuBuildpack')}`,
+    docker:      `Base image: ${getVal('dockerBaseImage')}, Reverse proxy: ${getVal('dockerReverseProxy')}`,
+    aws:         `Target: ${getVal('awsTarget')}, Region: ${getVal('awsRegion')}`,
+    gcp:         `Target: ${getVal('gcpTarget')}, Region: ${getVal('gcpRegion')}`,
+    azure:       `Target: ${getVal('azureTarget')}, Region: ${getVal('azureRegion')}`,
+    digitalocean:`Target: ${getVal('doTarget')}, Region: ${getVal('doRegion')}`,
+  };
+  return extras[key] || '';
+}
+
+function getPlatformConfigFilename(key) {
+  const names = {
+    github: '.github/workflows/pages.yml',
+    netlify: 'netlify.toml',
+    vercel: 'vercel.json',
+    cloudflare: 'wrangler.toml',
+    railway: 'railway.toml',
+    render: 'render.yaml',
+    heroku: 'Procfile + app.json',
+    docker: 'Dockerfile',
+    aws: 'aws-config / task-definition.json',
+    gcp: 'cloudbuild.yaml / app.yaml',
+    azure: 'azure-pipelines.yml / .azure/config',
+    digitalocean: '.do/app.yaml',
+  };
+  return names[key] || 'platform-config';
+}
+
+function parseAndDisplayDeployOutput(rawText, plat) {
+  deployOutputFiles = {};
+  // Split on file headers
+  const fileRegex = /\/\/\s*===\s*FILE:\s*(.+?)\s*===\s*\n([\s\S]*?)(?=\/\/\s*===\s*FILE:|$)/g;
+  let match;
+  while ((match = fileRegex.exec(rawText)) !== null) {
+    const fname = match[1].trim();
+    const content = match[2].trim();
+    if (fname && content) deployOutputFiles[fname] = content;
+  }
+  // If no file markers found, put everything in a single file
+  if (Object.keys(deployOutputFiles).length === 0) {
+    deployOutputFiles['deployment-guide.md'] = rawText;
+  }
+
+  // Render tabs
+  const tabsEl = document.getElementById('deployOutputTabs');
+  tabsEl.innerHTML = '';
+  Object.keys(deployOutputFiles).forEach((fname, i) => {
+    const tab = document.createElement('div');
+    tab.className = 'deploy-out-tab' + (i === 0 ? ' active' : '');
+    tab.textContent = getFileEmoji(fname) + ' ' + fname.split('/').pop();
+    tab.title = fname;
+    tab.onclick = () => showDeployFile(fname);
+    tabsEl.appendChild(tab);
+  });
+
+  // Show first file
+  const firstFile = Object.keys(deployOutputFiles)[0];
+  if (firstFile) showDeployFile(firstFile);
+
+  // Update status
+  document.getElementById('deployStatusBadge').textContent = `✓ ${plat.name} · ${Object.keys(deployOutputFiles).length} files`;
+  document.getElementById('deployStatusBadge').className = 'deploy-status-badge active';
+  state.contents.deploy = rawText;
+}
+
+function showDeployFile(fname) {
+  activeDeployFile = fname;
+  const content = deployOutputFiles[fname] || '';
+  const editor = document.getElementById('editor-deploy');
+  editor.textContent = content;
+  updateLineNumbers('deploy');
+  // Update active tab
+  document.querySelectorAll('.deploy-out-tab').forEach(t => {
+    t.classList.toggle('active', t.title === fname);
+  });
+}
+
+function getFileEmoji(fname) {
+  if (fname.endsWith('.yml') || fname.endsWith('.yaml')) return '⚙️';
+  if (fname.endsWith('.toml')) return '⚙️';
+  if (fname.endsWith('.json')) return '{}';
+  if (fname.toLowerCase().includes('dockerfile')) return '🐳';
+  if (fname.endsWith('.conf') || fname.endsWith('.nginx')) return '🌐';
+  if (fname.endsWith('.md')) return '📋';
+  if (fname.startsWith('.env')) return '🔒';
+  if (fname.includes('Procfile')) return '📄';
+  return '📄';
+}
+
+function copyDeployOutput() {
+  const text = activeDeployFile ? deployOutputFiles[activeDeployFile] : state.contents.deploy;
+  if (!text) { addLog('error', 'No deploy config generated yet.'); return; }
+  navigator.clipboard.writeText(text).then(() => addLog('success', 'Copied to clipboard.'));
+}
+
+function downloadDeployBundle() {
+  if (Object.keys(deployOutputFiles).length === 0) {
+    addLog('error', 'No deployment files generated yet.');
+    return;
+  }
+  // Bundle all files into a single download
+  const allContent = Object.entries(deployOutputFiles)
+    .map(([fname, content]) => `${'#'.repeat(60)}\n# FILE: ${fname}\n${'#'.repeat(60)}\n${content}`)
+    .join('\n\n');
+  const platName = selectedPlatform || 'deploy';
+  const blob = new Blob([allContent], { type: 'text/plain' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${(state.projectName || 'project').toLowerCase().replace(/\s+/g,'-')}-${platName}-deploy.txt`;
+  a.click();
+  addLog('success', `Downloaded deployment bundle (${Object.keys(deployOutputFiles).length} files).`);
 }
