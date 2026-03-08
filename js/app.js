@@ -3,7 +3,7 @@
 // ─── State ─────────────────────────────────────────────────────
 const state = {
   apiKey: '',
-  contents: { spec: '', code: '', tests: '', review: '', analyze: '', convert: '' },
+  contents: { spec: '', code: '', tests: '', review: '', analyze: '', convert: '', deploy: '' },
   uploadedFiles: { analyze: [], convert: [] },  // { name, content }
   totalTokens: 0,
   projectName: 'MyProject',
@@ -59,6 +59,7 @@ function getTabLabel(tab) {
 function handleRunClick() {
   if (activeTab === 'analyze') analyzeProject();
   else if (activeTab === 'convert') convertProject();
+  else if (activeTab === 'deploy') generateDeployment();
   else runGenerate(activeTab);
 }
 
@@ -355,10 +356,15 @@ function renderFileChips(context) {
   const listId = context === 'analyze' ? 'uploadedFilesList' : 'convUploadedFilesList';
   const listEl = document.getElementById(listId);
   if (!listEl) return;
+  if (files.length === 0) {
+    listEl.classList.add('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
   listEl.classList.remove('hidden');
   listEl.innerHTML = files.map((f, i) =>
     `<div class="file-chip">
-      <span>${f.name}</span>
+      <span>${escapeHtml(f.name)}</span>
       <span style="color:var(--text-muted);font-size:10px">(${Math.round(f.size/1024)}KB)</span>
       <span class="file-chip-remove" onclick="removeFile('${context}',${i})">✕</span>
     </div>`
@@ -714,6 +720,7 @@ function exportWorkspace() {
     'code-review.md': state.contents.review,
     'analysis.md': state.contents.analyze,
     'converted-project.txt': state.contents.convert,
+    'deploy-config.txt': state.contents.deploy,
     'prompt.txt': document.getElementById('promptInput')?.value,
   };
   const content = Object.entries(files).filter(([,v]) => v)
@@ -743,6 +750,8 @@ function newProject() { if (confirm('Start a new project? This will clear the cu
 function clearAll() {
   state.contents = { spec:'', code:'', tests:'', review:'', analyze:'', convert:'', deploy:'' };
   state.uploadedFiles = { analyze:[], convert:[] };
+  deployOutputFiles = {};
+  selectedPlatform = null;
   ['spec','code','tests','review','analyze','convert','deploy'].forEach(tab => {
     const editor = document.getElementById('editor-' + tab);
     if (editor) editor.innerHTML = `<div class="empty-editor-hint"><div class="hint-icon">${getTabIcon(tab)}</div><div class="hint-title">Empty</div><div class="hint-text">Generate content using the AI pipeline.</div></div>`;
@@ -752,6 +761,14 @@ function clearAll() {
     if (step) { step.classList.remove('done'); const ss = document.getElementById('stepStatus-'+tab); if(ss) ss.textContent='⏳'; }
   });
   ['uploadedFilesList','convUploadedFilesList'].forEach(id => { const el = document.getElementById(id); if(el){el.classList.add('hidden');el.innerHTML='';} });
+  // Reset deploy UI
+  document.querySelectorAll('.platform-card').forEach(c => c.classList.remove('selected'));
+  const deployOpts = document.getElementById('deployOptions');
+  if (deployOpts) deployOpts.classList.add('hidden');
+  const deployTabs = document.getElementById('deployOutputTabs');
+  if (deployTabs) deployTabs.innerHTML = '';
+  const deployBadge = document.getElementById('deployStatusBadge');
+  if (deployBadge) { deployBadge.textContent = 'Select a platform →'; deployBadge.className = 'deploy-status-badge'; }
   const promptEl = document.getElementById('promptInput'); if(promptEl) promptEl.value='';
   const pasteEl = document.getElementById('pasteCodeInput'); if(pasteEl) pasteEl.value='';
   const convEl = document.getElementById('convertSourceCode'); if(convEl) convEl.value='';
